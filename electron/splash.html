@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>My TEC Center Manager</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+    body {
+      background-color: #090d16;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
+    /* Glow background effects */
+    .glow-1 {
+      position: absolute;
+      top: -100px;
+      left: -100px;
+      width: 320px;
+      height: 320px;
+      background: radial-gradient(circle, rgba(79, 70, 229, 0.25) 0%, transparent 70%);
+      filter: blur(40px);
+      pointer-events: none;
+    }
+    .glow-2 {
+      position: absolute;
+      bottom: -100px;
+      right: -100px;
+      width: 320px;
+      height: 320px;
+      background: radial-gradient(circle, rgba(16, 185, 129, 0.15) 0%, transparent 70%);
+      filter: blur(40px);
+      pointer-events: none;
+    }
+    .card {
+      position: relative;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+    .logo-box {
+      width: 64px;
+      height: 64px;
+      background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+      border-radius: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 12px 28px rgba(79, 70, 229, 0.35);
+      margin-bottom: 20px;
+    }
+    .logo-box svg {
+      width: 32px;
+      height: 32px;
+      stroke: #ffffff;
+    }
+    h1 {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      color: #ffffff;
+      margin-bottom: 6px;
+    }
+    p {
+      font-size: 13px;
+      color: #94a3b8;
+      font-weight: 500;
+    }
+    .loader-track {
+      margin-top: 28px;
+      width: 160px;
+      height: 4px;
+      background: #1e293b;
+      border-radius: 99px;
+      overflow: hidden;
+      position: relative;
+    }
+    .loader-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 100%;
+      width: 40%;
+      background: linear-gradient(90deg, #4f46e5, #818cf8);
+      border-radius: 99px;
+      animation: indeterminate 1.4s infinite cubic-bezier(0.65, 0, 0.35, 1);
+    }
+    @keyframes indeterminate {
+      0% {
+        left: -40%;
+        width: 30%;
+      }
+      50% {
+        left: 30%;
+        width: 60%;
+      }
+      100% {
+        left: 100%;
+        width: 30%;
+      }
+    }
+    .status-text {
+      margin-top: 14px;
+      font-size: 11px;
+      color: #64748b;
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+  <div class="glow-1"></div>
+  <div class="glow-2"></div>
+  
+  <div class="card">
+    <div class="logo-box">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+        <line x1="2" y1="20" x2="22" y2="20"></line>
+      </svg>
+    </div>
+    <h1>My TEC Center</h1>
+    <p>Desktop Learning Center System</p>
+    
+    <div class="loader-track">
+      <div class="loader-bar"></div>
+    </div>
+    <div class="status-text" id="status-label">Initializing system...</div>
+  </div>
+
+  <script>
+    // Smooth status updates while polling
+    const labels = [
+      "Initializing desktop engine...",
+      "Connecting local services...",
+      "Preparing secure dashboard..."
+    ];
+    let idx = 0;
+    setInterval(() => {
+      idx = (idx + 1) % labels.length;
+      const el = document.getElementById("status-label");
+      if (el) el.innerText = labels[idx];
+    }, 1500);
+  </script>
+</body>
+</html>
