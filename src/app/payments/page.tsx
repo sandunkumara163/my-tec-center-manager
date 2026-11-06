@@ -73,6 +73,7 @@ export default function PaymentsPage() {
   const [typeFilter, setTypeFilter] = useState("all");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Edit / Delete State
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -150,6 +151,7 @@ export default function PaymentsPage() {
     e.preventDefault();
     setSubmitting(true);
     setFeedback(null);
+    setFormError(null);
 
     try {
       const res = await fetch("/api/payments", {
@@ -172,13 +174,14 @@ export default function PaymentsPage() {
 
       setFeedback(`Payment recorded successfully! Receipt: ${data.receiptNumber}`);
       setIsModalOpen(false);
+      setFormError(null);
       setReference("");
       setNotes("");
       fetchPayments();
       fetchStudents();
       setTimeout(() => setFeedback(null), 5000);
     } catch (err: any) {
-      alert(err.message);
+      setFormError(err.message || "Failed to record payment");
     } finally {
       setSubmitting(false);
     }
@@ -303,6 +306,7 @@ export default function PaymentsPage() {
         <button
           onClick={() => {
             fetchStudents();
+            setFormError(null);
             setIsModalOpen(true);
           }}
           className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-sm font-semibold transition-all shadow-xs flex items-center gap-2 self-start sm:self-auto"
@@ -534,6 +538,13 @@ export default function PaymentsPage() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {formError && (
+              <div className="mt-3 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 mt-0.5" />
+                <span className="leading-relaxed">{formError}</span>
+              </div>
+            )}
 
             <form onSubmit={handleRecordPayment} className="mt-4 space-y-3.5">
               <div>

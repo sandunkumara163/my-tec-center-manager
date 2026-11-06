@@ -36,6 +36,10 @@ report*.pdf
 .env*.local
 .env
 
+# backups
+/backups/
+backups/
+
 # vercel
 .vercel
 

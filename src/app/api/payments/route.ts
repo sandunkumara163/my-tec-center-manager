@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/db/mongodb";
 import { FeePayment, Enrollment, Student, SessionGroup, AuditLog, Notification } from "@/lib/models";
 import { getSessionUser } from "@/lib/auth/jwt";
+import { generateNextReceiptNumber } from "@/lib/sequences";
 
 export const dynamic = "force-dynamic";
 
@@ -251,30 +252,46 @@ export async function POST(request: Request) {
       }
     }
 
-    // 5. Generate Sequential Receipt Number
-    const count = await FeePayment.countDocuments();
+    // 5. Generate Collision-Proof Sequential Receipt Number with Auto-Retry
     const currentYear = new Date().getFullYear();
-    const receiptNumber = `REC-${currentYear}-${String(count + 1).padStart(4, "0")}`;
+    let receiptNumber = await generateNextReceiptNumber(currentYear);
 
-    // 4. Create Payment Record
-    const newPayment = await FeePayment.create({
-      receiptNumber,
-      studentId,
-      enrollmentId: enrollment._id,
-      paymentType,
-      targetMonth: paymentType === "monthly_payment" ? targetMonth : undefined,
-      amount: Number(amount),
-      paymentDate: paymentDate ? new Date(paymentDate) : new Date(),
-      paymentMethod: paymentMethod || "cash",
-      referenceNumber: referenceNumber ? referenceNumber.trim() : undefined,
-      notes: notes ? notes.trim() : undefined,
-      recordedBy: {
-        userId: sessionUser.userId,
-        userName: sessionUser.name,
-        role: sessionUser.role,
-      },
-      status: "valid",
-    });
+    // 4. Create Payment Record (immune to duplicate key collisions)
+    let newPayment: any = null;
+    let attempts = 0;
+    while (!newPayment && attempts < 5) {
+      try {
+        attempts++;
+        newPayment = await FeePayment.create({
+          receiptNumber,
+          studentId,
+          enrollmentId: enrollment._id,
+          paymentType,
+          targetMonth: paymentType === "monthly_payment" ? targetMonth : undefined,
+          amount: Number(amount),
+          paymentDate: paymentDate ? new Date(paymentDate) : new Date(),
+          paymentMethod: paymentMethod || "cash",
+          referenceNumber: referenceNumber ? referenceNumber.trim() : undefined,
+          notes: notes ? notes.trim() : undefined,
+          recordedBy: {
+            userId: sessionUser.userId,
+            userName: sessionUser.name,
+            role: sessionUser.role,
+          },
+          status: "valid",
+        });
+      } catch (err: any) {
+        if (err.code === 11000 || (err.message && err.message.includes("E11000"))) {
+          receiptNumber = await generateNextReceiptNumber(currentYear);
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    if (!newPayment) {
+      throw new Error("Unable to allocate a unique receipt number. Please try again.");
+    }
 
     // 5. Audit Log
     await AuditLog.create({

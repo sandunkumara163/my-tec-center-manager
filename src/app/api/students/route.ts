@@ -12,6 +12,7 @@ import {
 import { getSessionUser } from "@/lib/auth/jwt";
 import { calculateStudentFees } from "@/lib/calculations/fees";
 import { isValidSriLankanPhone } from "@/lib/utils";
+import { generateNextStudentNumber, generateNextReceiptNumber } from "@/lib/sequences";
 
 export async function GET(request: Request) {
   try {
@@ -256,10 +257,9 @@ export async function POST(request: Request) {
       );
     }
 
-    // 3. Generate sequential student number (e.g. TEC-2026-001)
-    const count = await Student.countDocuments();
+    // 3. Generate collision-proof sequential student number (e.g. TEC-2026-004)
     const currentYear = new Date().getFullYear();
-    const studentNumber = `TEC-${currentYear}-${String(count + 1).padStart(3, "0")}`;
+    const studentNumber = await generateNextStudentNumber(currentYear);
 
     // 4. Create Student
     const newStudent = await Student.create({
@@ -290,26 +290,36 @@ export async function POST(request: Request) {
     let createdPayment = null;
     const downPaymentAmount = Number(initialDownPayment) || 0;
     if (downPaymentAmount > 0) {
-      const paymentCount = await FeePayment.countDocuments();
-      const receiptNumber = `REC-${currentYear}-${String(paymentCount + 1).padStart(4, "0")}`;
-
-      createdPayment = await FeePayment.create({
-        receiptNumber,
-        studentId: newStudent._id,
-        enrollmentId: newEnrollment._id,
-        paymentType: "down_payment",
-        amount: downPaymentAmount,
-        paymentDate: new Date(),
-        paymentMethod: "cash",
-        referenceNumber: `INIT-${studentNumber}`,
-        notes: "Registration Down Payment",
-        recordedBy: {
-          userId: sessionUser.userId,
-          userName: sessionUser.name,
-          role: sessionUser.role,
-        },
-        status: "valid",
-      });
+      let receiptNumber = await generateNextReceiptNumber(currentYear);
+      let attempts = 0;
+      while (!createdPayment && attempts < 5) {
+        try {
+          attempts++;
+          createdPayment = await FeePayment.create({
+            receiptNumber,
+            studentId: newStudent._id,
+            enrollmentId: newEnrollment._id,
+            paymentType: "down_payment",
+            amount: downPaymentAmount,
+            paymentDate: new Date(),
+            paymentMethod: "cash",
+            referenceNumber: `INIT-${studentNumber}`,
+            notes: "Registration Down Payment",
+            recordedBy: {
+              userId: sessionUser.userId,
+              userName: sessionUser.name,
+              role: sessionUser.role,
+            },
+            status: "valid",
+          });
+        } catch (payErr: any) {
+          if (payErr.code === 11000 || (payErr.message && payErr.message.includes("E11000"))) {
+            receiptNumber = await generateNextReceiptNumber(currentYear);
+          } else {
+            throw payErr;
+          }
+        }
+      }
     }
 
     // 7. Audit Log

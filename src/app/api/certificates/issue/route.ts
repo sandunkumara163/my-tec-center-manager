@@ -3,6 +3,7 @@ import { connectToDatabase } from "@/lib/db/mongodb";
 import { Certificate, Student, Cohort, Enrollment, FeePayment, ExamResult, AuditLog } from "@/lib/models";
 import { getSessionUser } from "@/lib/auth/jwt";
 import { calculateStudentFees } from "@/lib/calculations/fees";
+import { generateNextCertificateNumber } from "@/lib/sequences";
 
 export const dynamic = "force-dynamic";
 
@@ -79,12 +80,11 @@ export async function POST(request: Request) {
       );
     }
 
-    // Auto-generate certificate serial number if not manually provided
+    // Auto-generate collision-proof certificate serial number if not manually provided
     let serialNum = certificateNumber ? certificateNumber.trim() : "";
     if (!serialNum) {
-      const count = await Certificate.countDocuments({ status: "issued" });
       const currentYear = new Date().getFullYear();
-      serialNum = `MYTEC-${cohort.cohortCode}-${currentYear}-${String(count + 1).padStart(4, "0")}`;
+      serialNum = await generateNextCertificateNumber(cohort.cohortCode, currentYear);
     }
 
     // Upsert Certificate

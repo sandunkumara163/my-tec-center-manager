@@ -347,14 +347,15 @@ export async function DELETE(
       return NextResponse.json({ error: "Student not found" }, { status: 404 });
     }
 
-    // Cleanly delete student enrollment
-    await Enrollment.deleteMany({ studentId: params.id });
-
-    // Delete attendance records for this student
-    await Attendance.deleteMany({ studentId: params.id });
-
-    // Delete student document
-    await Student.findByIdAndDelete(params.id);
+    // Cleanly cascade-delete student associated records
+    await Promise.all([
+      Enrollment.deleteMany({ studentId: params.id }),
+      Attendance.deleteMany({ studentId: params.id }),
+      FeePayment.deleteMany({ studentId: params.id }),
+      ExamResult.deleteMany({ studentId: params.id }),
+      Certificate.deleteMany({ studentId: params.id }),
+      Student.findByIdAndDelete(params.id),
+    ]);
 
     await AuditLog.create({
       userId: user.userId,

@@ -83,7 +83,7 @@ export default function DashboardPage() {
   const fetchDashboardStats = async (isManual = false) => {
     if (isManual) setRefreshing(true);
     try {
-      const res = await fetch("/api/dashboard/stats");
+      const res = await fetch("/api/dashboard/stats", { cache: "no-store" });
       if (res.ok) {
         const json: DashboardData = await res.json();
         setData(json);
@@ -100,14 +100,25 @@ export default function DashboardPage() {
   useEffect(() => {
     fetchDashboardStats();
 
-    // Auto-poll every 15 seconds for real-time live synchronization (only when app/tab is active)
+    // Auto-poll every 8 seconds for real-time live synchronization (only when app/tab is active)
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && !document.hidden) {
         fetchDashboardStats();
       }
-    }, 15000);
+    }, 8000);
 
-    return () => clearInterval(interval);
+    const handleFocus = () => {
+      fetchDashboardStats();
+    };
+
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleFocus);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleFocus);
+    };
   }, []);
 
   const adminMetrics = data?.adminMetrics || {

@@ -12,6 +12,7 @@ import {
   User,
 } from "@/lib/models";
 import { getSessionUser } from "@/lib/auth/jwt";
+import { calculateStudentFees } from "@/lib/calculations/fees";
 
 export const dynamic = "force-dynamic";
 
@@ -27,10 +28,17 @@ export async function GET() {
     const isTeacher = sessionUser.role === "teacher";
     const currentUserId = sessionUser.userId;
 
-    // Parallel fetch of all collections concurrently for instant dashboard response
+    // 1. Fetch active students first so all financial calculations are scoped strictly to existing active students
+    const activeStudents = await Student.find({ status: { $ne: "withdrawn" } })
+      .select("_id fullName studentNumber status")
+      .lean();
+
+    const activeStudentIds = activeStudents.map((s) => s._id);
+    const activeStudentsCount = activeStudents.filter((s) => s.status === "active").length;
+    const totalStudentsCount = activeStudents.length;
+
+    // 2. Parallel fetch of all collections concurrently for instant real-time response
     const [
-      totalStudentsCount,
-      activeStudentsCount,
       activeCohortsCount,
       allSessions,
       activeEnrollments,
@@ -38,8 +46,6 @@ export async function GET() {
       expenses,
       recentPaymentsRaw,
     ] = await Promise.all([
-      Student.countDocuments({ status: { $ne: "withdrawn" } }),
-      Student.countDocuments({ status: "active" }),
       Cohort.countDocuments({ status: "active" }),
       SessionGroup.find({ isActive: true })
         .populate({
@@ -49,8 +55,17 @@ export async function GET() {
         })
         .populate("teacherId", "name email")
         .lean(),
-      Enrollment.find({ status: { $ne: "dropped" } }).select("studentId sessionGroupId courseFullFee").lean(),
-      FeePayment.find({ status: { $ne: "reversed" } }).select("amount studentId").lean(),
+      Enrollment.find({
+        studentId: { $in: activeStudentIds },
+        status: { $ne: "dropped" },
+      })
+        .select("studentId sessionGroupId courseFullFee certificationFee isCertFeeIncludedInBalance")
+        .lean(),
+      FeePayment.find({
+        status: "valid",
+      })
+        .select("amount studentId paymentType")
+        .lean(),
       Expense.find().select("amount").lean(),
       FeePayment.find({ status: { $ne: "reversed" } })
         .sort({ paymentDate: -1, createdAt: -1 })
@@ -61,8 +76,6 @@ export async function GET() {
 
     // Map enrollment count per session group
     const sessionEnrollmentMap: Record<string, number> = {};
-    const studentPaidMap: Record<string, number> = {};
-
     activeEnrollments.forEach((enr: any) => {
       const sessId = enr.sessionGroupId?.toString();
       if (sessId) {
@@ -70,29 +83,61 @@ export async function GET() {
       }
     });
 
-    // Financial calculations (Fees, Outstanding balances, Expenses)
+    // Group valid payments by student
+    const studentPaymentsMap: Record<string, any[]> = {};
     let totalCollectedFees = 0;
+
     validPayments.forEach((p: any) => {
-      const amt = p.amount || 0;
-      totalCollectedFees += amt;
+      const amt = Number(p.amount) || 0;
       const sId = p.studentId?.toString();
+      const type = p.paymentType;
+
+      if (type === "down_payment" || type === "monthly_payment") {
+        totalCollectedFees += amt;
+      }
+
       if (sId) {
-        studentPaidMap[sId] = (studentPaidMap[sId] || 0) + amt;
+        if (!studentPaymentsMap[sId]) {
+          studentPaymentsMap[sId] = [];
+        }
+        studentPaymentsMap[sId].push({
+          paymentType: p.paymentType,
+          amount: amt,
+          status: "valid",
+        });
       }
     });
 
-    // Calculate outstanding balances across active enrollments
+    // Calculate outstanding balances across active enrollments using the official fee calculation formula
+    const enrollmentMap: Record<string, any> = {};
+    activeEnrollments.forEach((e: any) => {
+      const sId = e.studentId?.toString();
+      if (sId) enrollmentMap[sId] = e;
+    });
+
     let totalOutstandingBalance = 0;
-    activeEnrollments.forEach((enr: any) => {
-      const sId = enr.studentId?.toString();
-      const courseFee = enr.courseFullFee || 30000;
-      const paidSoFar = studentPaidMap[sId] || 0;
-      const balance = Math.max(0, courseFee - paidSoFar);
-      totalOutstandingBalance += balance;
+    activeStudents.forEach((student: any) => {
+      const sId = student._id.toString();
+      const enr = enrollmentMap[sId];
+      if (!enr) return; // Student not enrolled in a course, balance is 0
+
+      const courseFullFee = Number(enr.courseFullFee) || 30000;
+      const certFee = Number(enr.certificationFee) || 2500;
+      const isCertIncluded = enr.isCertFeeIncludedInBalance || false;
+      const stPayments = studentPaymentsMap[sId] || [];
+
+      const feeSummary = calculateStudentFees(
+        courseFullFee,
+        certFee,
+        stPayments,
+        isCertIncluded
+      );
+
+      totalOutstandingBalance += feeSummary.courseBalance;
     });
 
     // Operating expenses
-    const totalExpenses = expenses.reduce((sum, e: any) => sum + (e.amount || 0), 0);
+    const totalExpenses = expenses.reduce((sum, e: any) => sum + (Number(e.amount) || 0), 0);
 
     const recentPayments = recentPaymentsRaw.map((p: any) => ({
       id: p._id.toString(),
@@ -194,7 +239,14 @@ export async function GET() {
       recentPayments,
     };
 
-    return NextResponse.json(payload, { status: 200 });
+    return NextResponse.json(payload, {
+      status: 200,
+      headers: {
+        "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+        Pragma: "no-cache",
+        Expires: "0",
+      },
+    });
   } catch (error: any) {
     console.error("GET /api/dashboard/stats error:", error);
     return NextResponse.json(
