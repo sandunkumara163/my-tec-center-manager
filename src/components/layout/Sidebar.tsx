@@ -18,6 +18,7 @@ import {
   Settings,
   ShieldCheck,
   Laptop,
+  Database,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -112,6 +113,7 @@ export default function Sidebar({ userRole = "admin" }: { userRole?: "admin" | "
       badge: loaded ? counts.certificates.toString() : "0",
     },
     { name: "Reports & CSV", href: "/reports", icon: FileSpreadsheet, adminOnly: true },
+    { name: "Database Backup", href: "/backup", icon: Database, adminOnly: true },
     { name: "Settings", href: "/settings", icon: Settings, adminOnly: true },
   ];
 
