@@ -117,6 +117,7 @@ function startNextServer() {
     MONGODB_URI: process.env.MONGODB_URI || defaultMongoUri,
     JWT_SECRET: process.env.JWT_SECRET || defaultJwtSecret,
     NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3000",
+    MYTEC_BACKUP_DIR: path.join(app.getPath("documents"), "My TEC Backups"),
   };
 
   if (fs.existsSync(standaloneServer)) {

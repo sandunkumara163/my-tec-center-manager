@@ -19,6 +19,7 @@ import {
   ArrowDownToLine,
   Layers,
   Sparkles,
+  FolderOpen,
 } from "lucide-react";
 
 interface BackupItem {
@@ -42,6 +43,7 @@ export default function BackupPage() {
   const [selectedScope, setSelectedScope] = useState<"full" | "daily" | "weekly" | "monthly">("full");
   const [activeTab, setActiveTab] = useState<"all" | "daily" | "weekly" | "monthly">("all");
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [backupDir, setBackupDir] = useState<string>("Documents \\ My TEC Backups");
 
   // Delete modal state
   const [itemToDelete, setItemToDelete] = useState<BackupItem | null>(null);
@@ -54,12 +56,23 @@ export default function BackupPage() {
       const data = await res.json();
       if (data.success) {
         setBackups(data.backups || []);
+        if (data.backupDirectory) {
+          setBackupDir(data.backupDirectory);
+        }
       }
     } catch (err: any) {
       console.error("Failed to load backups:", err);
       setFeedback({ type: "error", text: "Could not load local backup records." });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleOpenFolder = async () => {
+    try {
+      await fetch("/api/backup/open-folder", { method: "POST" });
+    } catch (e) {
+      console.error("Failed to open backup folder:", e);
     }
   };
 
@@ -163,6 +176,15 @@ export default function BackupPage() {
 
           <div className="flex items-center gap-2.5">
             <button
+              onClick={handleOpenFolder}
+              className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-all border border-slate-200 shadow-xs flex items-center gap-1.5 cursor-pointer"
+              title="Open Backups Folder in Windows Explorer"
+            >
+              <FolderOpen className="w-4 h-4 text-slate-500" />
+              <span className="hidden sm:inline">Open Folder</span>
+            </button>
+
+            <button
               onClick={handleInstantLiveDownload}
               disabled={directDownloading}
               className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-semibold transition-all shadow-xs flex items-center gap-2 cursor-pointer"
@@ -235,7 +257,9 @@ export default function BackupPage() {
               <p className="text-lg font-bold text-slate-900 mt-1">
                 {backups.length} Saved {backups.length === 1 ? "Snapshot" : "Snapshots"}
               </p>
-              <p className="text-[11px] text-slate-400 mt-0.5">Stored in local `backups/` directory</p>
+              <p className="text-[11px] text-slate-400 mt-0.5 truncate max-w-[220px]" title={backupDir}>
+                Location: {backupDir}
+              </p>
             </div>
             <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <FolderArchive className="w-5 h-5" />

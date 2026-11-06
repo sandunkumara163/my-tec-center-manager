@@ -1,19 +1,12 @@
 import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/db/mongodb";
 import { getSessionUser } from "@/lib/auth/jwt";
+import { getBackupDirectory, getAllBackupDirectories } from "@/lib/backupStorage";
 import fs from "fs";
 import path from "path";
 import mongoose from "mongoose";
 
 export const dynamic = "force-dynamic";
-
-const BACKUP_DIR = path.resolve(process.cwd(), "backups");
-
-function ensureBackupDir() {
-  if (!fs.existsSync(BACKUP_DIR)) {
-    fs.mkdirSync(BACKUP_DIR, { recursive: true });
-  }
-}
 
 export async function GET(request: Request) {
   try {
@@ -25,103 +18,127 @@ export async function GET(request: Request) {
       );
     }
 
-    ensureBackupDir();
+    const backupDir = getBackupDirectory();
+    const searchDirs = getAllBackupDirectories();
 
     const { searchParams } = new URL(request.url);
     const filter = searchParams.get("filter") || "all"; // 'all' | 'daily' | 'weekly' | 'monthly'
 
-    const entries = fs.readdirSync(BACKUP_DIR);
     const backups: any[] = [];
+    const seenFilenames = new Set<string>();
     const now = Date.now();
     const oneDayMs = 24 * 60 * 60 * 1000;
     const sevenDaysMs = 7 * oneDayMs;
     const thirtyDaysMs = 30 * oneDayMs;
 
-    for (const entry of entries) {
-      const fullPath = path.join(BACKUP_DIR, entry);
-      const stat = fs.statSync(fullPath);
+    for (const dir of searchDirs) {
+      if (!fs.existsSync(dir)) continue;
 
-      // Support standalone .json files
-      if (entry.endsWith(".json") && !entry.startsWith(".")) {
-        let meta: any = null;
-        try {
-          const raw = fs.readFileSync(fullPath, "utf8");
-          const parsed = JSON.parse(raw);
-          meta = {
-            filename: entry,
-            name: entry.replace(".json", ""),
-            createdAt: parsed.backupDate || stat.mtime.toISOString(),
-            scope: parsed.scope || "full",
-            totalCollections: parsed.totalCollections || Object.keys(parsed.data || {}).length,
-            totalDocuments: parsed.totalDocuments || 0,
-            sizeBytes: stat.size,
-            formattedSize: (stat.size / 1024).toFixed(1) + " KB",
-          };
-        } catch (e) {
-          meta = {
-            filename: entry,
-            name: entry.replace(".json", ""),
-            createdAt: stat.mtime.toISOString(),
-            scope: "full",
-            totalCollections: 17,
-            totalDocuments: 0,
-            sizeBytes: stat.size,
-            formattedSize: (stat.size / 1024).toFixed(1) + " KB",
-          };
-        }
-
-        const ageMs = now - new Date(meta.createdAt).getTime();
-        const isDaily = ageMs <= oneDayMs;
-        const isWeekly = ageMs <= sevenDaysMs;
-        const isMonthly = ageMs <= thirtyDaysMs;
-
-        meta.timeCategory = isDaily ? "daily" : isWeekly ? "weekly" : isMonthly ? "monthly" : "older";
-
-        if (
-          filter === "all" ||
-          (filter === "daily" && isDaily) ||
-          (filter === "weekly" && isWeekly) ||
-          (filter === "monthly" && isMonthly)
-        ) {
-          backups.push(meta);
-        }
+      let entries: string[] = [];
+      try {
+        entries = fs.readdirSync(dir);
+      } catch (e) {
+        continue;
       }
-      // Support legacy folder backups (backup_YYYY-MM-DD_HH-mm-ss)
-      else if (stat.isDirectory() && entry.startsWith("backup_")) {
-        const infoPath = path.join(fullPath, "_backup_info.json");
-        let info: any = {};
-        if (fs.existsSync(infoPath)) {
-          try {
-            info = JSON.parse(fs.readFileSync(infoPath, "utf8"));
-          } catch (e) {}
+
+      for (const entry of entries) {
+        if (seenFilenames.has(entry)) continue;
+
+        const fullPath = path.join(dir, entry);
+        let stat: fs.Stats;
+        try {
+          stat = fs.statSync(fullPath);
+        } catch (e) {
+          continue;
         }
 
-        const createdAt = info.backupDate || stat.mtime.toISOString();
-        const ageMs = now - new Date(createdAt).getTime();
-        const isDaily = ageMs <= oneDayMs;
-        const isWeekly = ageMs <= sevenDaysMs;
-        const isMonthly = ageMs <= thirtyDaysMs;
+        // Support standalone .json files
+        if (entry.endsWith(".json") && !entry.startsWith(".")) {
+          seenFilenames.add(entry);
+          let meta: any = null;
+          try {
+            const raw = fs.readFileSync(fullPath, "utf8");
+            const parsed = JSON.parse(raw);
+            meta = {
+              filename: entry,
+              name: entry.replace(".json", ""),
+              createdAt: parsed.backupDate || stat.mtime.toISOString(),
+              scope: parsed.scope || "full",
+              totalCollections: parsed.totalCollections || Object.keys(parsed.data || {}).length,
+              totalDocuments: parsed.totalDocuments || 0,
+              sizeBytes: stat.size,
+              formattedSize: (stat.size / 1024).toFixed(1) + " KB",
+              fullPath,
+            };
+          } catch (e) {
+            meta = {
+              filename: entry,
+              name: entry.replace(".json", ""),
+              createdAt: stat.mtime.toISOString(),
+              scope: "full",
+              totalCollections: 17,
+              totalDocuments: 0,
+              sizeBytes: stat.size,
+              formattedSize: (stat.size / 1024).toFixed(1) + " KB",
+              fullPath,
+            };
+          }
 
-        const meta = {
-          filename: entry,
-          name: entry,
-          isFolder: true,
-          createdAt,
-          scope: "full",
-          totalCollections: info.totalCollections || 17,
-          totalDocuments: info.totalDocuments || 0,
-          sizeBytes: 0,
-          formattedSize: "Folder Archive",
-          timeCategory: isDaily ? "daily" : isWeekly ? "weekly" : isMonthly ? "monthly" : "older",
-        };
+          const ageMs = now - new Date(meta.createdAt).getTime();
+          const isDaily = ageMs <= oneDayMs;
+          const isWeekly = ageMs <= sevenDaysMs;
+          const isMonthly = ageMs <= thirtyDaysMs;
 
-        if (
-          filter === "all" ||
-          (filter === "daily" && isDaily) ||
-          (filter === "weekly" && isWeekly) ||
-          (filter === "monthly" && isMonthly)
-        ) {
-          backups.push(meta);
+          meta.timeCategory = isDaily ? "daily" : isWeekly ? "weekly" : isMonthly ? "monthly" : "older";
+
+          if (
+            filter === "all" ||
+            (filter === "daily" && isDaily) ||
+            (filter === "weekly" && isWeekly) ||
+            (filter === "monthly" && isMonthly)
+          ) {
+            backups.push(meta);
+          }
+        }
+        // Support legacy folder archives
+        else if (stat.isDirectory() && entry.startsWith("backup_")) {
+          seenFilenames.add(entry);
+          const infoPath = path.join(fullPath, "_backup_info.json");
+          let info: any = {};
+          if (fs.existsSync(infoPath)) {
+            try {
+              info = JSON.parse(fs.readFileSync(infoPath, "utf8"));
+            } catch (e) {}
+          }
+
+          const createdAt = info.backupDate || stat.mtime.toISOString();
+          const ageMs = now - new Date(createdAt).getTime();
+          const isDaily = ageMs <= oneDayMs;
+          const isWeekly = ageMs <= sevenDaysMs;
+          const isMonthly = ageMs <= thirtyDaysMs;
+
+          const meta = {
+            filename: entry,
+            name: entry,
+            isFolder: true,
+            createdAt,
+            scope: "full",
+            totalCollections: info.totalCollections || 17,
+            totalDocuments: info.totalDocuments || 0,
+            sizeBytes: 0,
+            formattedSize: "Folder Archive",
+            timeCategory: isDaily ? "daily" : isWeekly ? "weekly" : isMonthly ? "monthly" : "older",
+            fullPath,
+          };
+
+          if (
+            filter === "all" ||
+            (filter === "daily" && isDaily) ||
+            (filter === "weekly" && isWeekly) ||
+            (filter === "monthly" && isMonthly)
+          ) {
+            backups.push(meta);
+          }
         }
       }
     }
@@ -133,6 +150,7 @@ export async function GET(request: Request) {
       success: true,
       totalBackups: backups.length,
       lastBackupDate: backups.length > 0 ? backups[0].createdAt : null,
+      backupDirectory: backupDir,
       backups,
     });
   } catch (error: any) {
@@ -151,7 +169,7 @@ export async function POST(request: Request) {
       );
     }
 
-    ensureBackupDir();
+    const backupDir = getBackupDirectory();
     await connectToDatabase();
 
     const body = await request.json().catch(() => ({}));
@@ -185,7 +203,7 @@ export async function POST(request: Request) {
     const dateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
     const timeStr = `${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
     const filename = `MyTEC_Backup_${dateStr}_${timeStr}_${scope}.json`;
-    const filePath = path.join(BACKUP_DIR, filename);
+    const filePath = path.join(backupDir, filename);
 
     const payload = {
       system: "My TEC Center Manager",
@@ -204,7 +222,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
-      message: `Database backup created successfully (${scope.toUpperCase()})`,
+      message: `Database backup created successfully (${scope.toUpperCase()}) in Documents\\My TEC Backups`,
       backup: {
         filename,
         name: filename.replace(".json", ""),
@@ -214,6 +232,7 @@ export async function POST(request: Request) {
         totalDocuments: totalDocs,
         sizeBytes: stat.size,
         formattedSize: (stat.size / 1024).toFixed(1) + " KB",
+        directory: backupDir,
       },
     });
   } catch (error: any) {

@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/db/mongodb";
 import { getSessionUser } from "@/lib/auth/jwt";
+import { getAllBackupDirectories } from "@/lib/backupStorage";
 import fs from "fs";
 import path from "path";
 import mongoose from "mongoose";
 
 export const dynamic = "force-dynamic";
-
-const BACKUP_DIR = path.resolve(process.cwd(), "backups");
 
 export async function GET(request: Request) {
   try {
@@ -25,13 +24,22 @@ export async function GET(request: Request) {
     // If a specific saved backup file is requested
     if (fileParam) {
       const safeFilename = path.basename(fileParam);
-      const filePath = path.join(BACKUP_DIR, safeFilename);
+      const searchDirs = getAllBackupDirectories();
 
-      if (!fs.existsSync(filePath)) {
-        return NextResponse.json({ error: "Backup file not found on disk" }, { status: 404 });
+      let targetPath: string | null = null;
+      for (const dir of searchDirs) {
+        const candidate = path.join(dir, safeFilename);
+        if (fs.existsSync(candidate)) {
+          targetPath = candidate;
+          break;
+        }
       }
 
-      const fileBuffer = fs.readFileSync(filePath);
+      if (!targetPath) {
+        return NextResponse.json({ error: `Backup file "${safeFilename}" not found on disk` }, { status: 404 });
+      }
+
+      const fileBuffer = fs.readFileSync(targetPath);
       return new Response(fileBuffer, {
         status: 200,
         headers: {

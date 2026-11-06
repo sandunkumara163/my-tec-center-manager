@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth/jwt";
+import { getAllBackupDirectories } from "@/lib/backupStorage";
 import fs from "fs";
 import path from "path";
 
 export const dynamic = "force-dynamic";
-
-const BACKUP_DIR = path.resolve(process.cwd(), "backups");
 
 export async function DELETE(
   _request: Request,
@@ -21,9 +20,18 @@ export async function DELETE(
     }
 
     const safeFilename = path.basename(params.filename);
-    const targetPath = path.join(BACKUP_DIR, safeFilename);
+    const searchDirs = getAllBackupDirectories();
 
-    if (!fs.existsSync(targetPath)) {
+    let targetPath: string | null = null;
+    for (const dir of searchDirs) {
+      const candidate = path.join(dir, safeFilename);
+      if (fs.existsSync(candidate)) {
+        targetPath = candidate;
+        break;
+      }
+    }
+
+    if (!targetPath) {
       return NextResponse.json({ error: "Backup item not found" }, { status: 404 });
     }
 
